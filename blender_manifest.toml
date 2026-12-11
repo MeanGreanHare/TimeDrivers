@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "timedrivers"
+version = "1.2.0"
+name = "TimeDrivers"
+tagline = "Date, time, seasons, moon and clock-hand angles as driver values"
+maintainer = "Your Name <you@example.com>"
+type = "add-on"
+
+blender_version_min = "5.0.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/.git/",
+  "/*.zip",
+]
