@@ -70,6 +70,38 @@ that read it.
   season, `%L` moon stage, `%Q` frame, `%N` milliseconds, and so on;
   `%H:%M:%S:%Q` is timecode).
 
+## Time zone
+
+**System Time Zone** (on by default) uses this computer's zone, daylight saving included. Turn it off to pick a zone and Daylight Saving yourself. Files saved before this option keep the zone they had.
+
+**World clocks:** every variable has its own **Time Zone** (default: the
+scene's) and **Minute Offset**. Give each hour hand a different zone, and
+use the Minute Offset for anything else (UTC+05:45 is in the list; a zone
+with daylight saving this month: +60). Zones list their abbreviations
+(UTC-05:00 EST, CDT, COT).
+
+## Speed and running backwards
+
+In the Time panel, **Speed** sets how fast time runs (1 real time, 60 a
+minute every second, 0.5 half speed, 0 stopped) and the **Run Backwards**
+button (◀) turns it round. With the Computer Clock, changing either carries
+on from the time shown, and **Back to Now** returns to the real time. With
+Scene Time, Speed is seconds of time per second of frames, counted from
+frame 1. Smooth hands keep their Move Time in real seconds, and running
+backwards they ease the way they are going.
+
+## Baking
+
+**Bake Time Drivers** (Time panel) plays the frame range and turns every
+driver that reads this scene's TimeDrivers values into keyframes; the
+drivers are removed, so the animation no longer needs TimeDrivers. Choose
+the range, a key every N frames, Constant / Linear / Bezier, and Only
+Needed Keys (leaves out keys on a flat or straight stretch). Hands keep
+turning past 12 instead of jumping back. With the Computer Clock the bake
+starts at the time shown now and runs one second per second of frames
+(times the Speed). Text objects are not baked (Blender cannot keyframe
+text). Undo puts the drivers back.
+
 ## With BlendJoy
 
 * **Show in BlendJoy** turns a variable into an "Add-on Value" mapping

@@ -75,11 +75,29 @@ _OFFSETS = (-720, -660, -600, -570, -540, -480, -420, -360, -300, -240,
             780, 840)
 
 
+# Common abbreviations for each offset (several places share an offset, and
+# some abbreviations mean different things in different places).
+_ABBR = {
+    -720: "IDLW", -660: "SST", -600: "HST", -570: "Marquesas",
+    -540: "AKST, HDT", -480: "PST, AKDT", -420: "MST, PDT",
+    -360: "CST, MDT", -300: "EST, CDT, COT", -240: "AST, EDT",
+    -210: "NST", -180: "ART, BRT, ADT", -120: "FNT, GST", -60: "AZOT, EGT",
+    0: "UTC, GMT, WET", 60: "CET, WAT, BST, IST",
+    120: "EET, CEST, CAT, SAST", 180: "MSK, EAT, EEST, TRT", 210: "IRST",
+    240: "GST, AZT, SAMT", 270: "AFT", 300: "PKT, UZT", 330: "IST (India)",
+    345: "NPT (Nepal)", 360: "BST (Bangladesh), BTT", 390: "MMT",
+    420: "ICT, WIB", 480: "CST (China), AWST, HKT, SGT, PHT",
+    525: "ACWST", 540: "JST, KST", 570: "ACST", 600: "AEST, ChST",
+    630: "ACDT, LHST", 660: "AEDT, SBT", 720: "NZST, FJT",
+    765: "CHAST", 780: "NZDT, TOT", 840: "LINT"}
+
+
 def _zone_label(mins):
-    if mins == 0:
-        return "UTC"
-    sign = "+" if mins > 0 else "-"
-    return "UTC%s%02d:%02d" % (sign, abs(mins) // 60, abs(mins) % 60)
+    base = "UTC" if mins == 0 else "UTC%s%02d:%02d" % (
+        "+" if mins > 0 else "-", abs(mins) // 60, abs(mins) % 60)
+    abbr = _ABBR.get(mins)
+    return "%s  %s" % (base, abbr) if abbr and mins else (
+        "UTC  UTC, GMT, WET" if mins == 0 else base)
 
 
 ZONES = (("LOCAL", "This Computer's Time Zone",
@@ -118,13 +136,33 @@ FULL_FORMAT_12 = "%Y-%m-%d %I:%M:%S %p"
 def zone_minutes(cfg):
     """Minutes from UTC, or None for the computer's own zone."""
     z = cfg.time_zone
-    if z == "LOCAL":
+    if getattr(cfg, "time_system_zone", False) or z == "LOCAL":
         return None
     try:
         base = int(z[1:])
     except ValueError:
         base = 0
     return base + (60 if cfg.time_dst else 0)
+
+
+def var_view(var, cfg, local, utc):
+    """(local, utc) as this variable sees them: its own Time Zone (when it
+    is not the scene's) and its Minute Offset. The zone is fixed (no daylight
+    saving: use the Minute Offset for that)."""
+    z = getattr(var, "var_zone", "SCENE")
+    extra = int(getattr(var, "offset_minutes", 0))
+    if z == "SCENE" and not extra:
+        return local, utc
+    try:
+        utc2 = utc + datetime.timedelta(minutes=extra)
+        if z == "SCENE":
+            return local + datetime.timedelta(minutes=extra), utc2
+        if z == "LOCAL":
+            return utc2.astimezone().replace(tzinfo=None), utc2
+        return (utc2 + datetime.timedelta(minutes=int(z[1:]))).replace(
+            tzinfo=None), utc2
+    except (OverflowError, ValueError, OSError):
+        return local, utc
 
 
 def scene_time(cfg, scene):
@@ -149,9 +187,59 @@ def scene_time(cfg, scene):
     except Exception:  # noqa: BLE001
         step, fr = 1.0 / 24.0, 1.0
     try:
-        return base + datetime.timedelta(seconds=(fr - 1.0) * step)
+        return base + datetime.timedelta(
+            seconds=(fr - 1.0) * step * rate(cfg))
     except OverflowError:
         return base
+
+
+def rate(cfg):
+    """How fast time runs: Speed, negative when running backwards."""
+    r = float(getattr(cfg, "time_speed", 1.0))
+    return -r if getattr(cfg, "time_backwards", False) else r
+
+
+def _anchor(cfg):
+    """(shown, real, rate): the computer clock was showing `shown` (Unix
+    seconds) at real time `real` and has run at `rate` since. None: the
+    clock shows the real time."""
+    try:
+        a = cfg.get("td_anchor")
+        if a is not None and len(a) == 3:
+            return float(a[0]), float(a[1]), float(a[2])
+    except (AttributeError, TypeError):
+        pass
+    return None
+
+
+def clock_now(cfg, now_utc):
+    """The computer clock at the chosen speed and direction."""
+    a = _anchor(cfg)
+    if a is None:
+        return now_utc
+    shown = a[0] + (now_utc.timestamp() - a[1]) * a[2]
+    try:
+        return datetime.datetime.fromtimestamp(shown, UTC)
+    except (OverflowError, ValueError, OSError):
+        return datetime.datetime(9999 if shown > 0 else 1, 1, 1, tzinfo=UTC)
+
+
+def set_anchor(cfg, now_utc=None, to_now=False):
+    """Speed or direction changed: carry on from the time shown now (or,
+    `to_now`, go back to the real time)."""
+    now = now_utc or datetime.datetime.now(UTC)
+    r = rate(cfg)
+    if to_now:
+        if r == 1.0:
+            if "td_anchor" in cfg:
+                del cfg["td_anchor"]
+            return
+        shown = now.timestamp()
+    else:
+        shown = clock_now(cfg, now).timestamp()
+        if _anchor(cfg) is None and r == 1.0:
+            return
+    cfg["td_anchor"] = [shown, now.timestamp(), r]
 
 
 def _shift(t, minutes):
@@ -179,7 +267,8 @@ def moment(cfg, scene, extra_minutes=0.0, now_utc=None):
         except (OverflowError, ValueError, OSError):
             utc = local.replace(tzinfo=UTC)
         return local, utc
-    utc = _shift(now_utc or datetime.datetime.now(UTC), shift)
+    utc = _shift(clock_now(cfg, now_utc or datetime.datetime.now(UTC)),
+                 shift)
     try:
         if off is None:
             local = utc.astimezone().replace(tzinfo=None)
@@ -476,20 +565,31 @@ def ease(kind, u, overshoot=0.15, wobbles=2):
     return u
 
 
-def move(var, pos, step_seconds, shift):
+def move(var, pos, step_seconds, shift, rate=1.0):
     """The position the hand is shown at, by its movement mode. Worked out
     from the time alone (no history), so it is the same in the viewport,
-    while paused and in a render."""
+    while paused and in a render. `rate` is the time speed (negative: time
+    runs backwards): Move Time stays in real seconds, and a backwards hand
+    eases the way it is going."""
     mode = var.motion
     if mode == "CONSTANT":
         return pos
+    if mode == "SMOOTH" and rate < 0.0:
+        # mirrored, one mark down: the hand leaves the mark when the time
+        # passes it going back, and eases to the mark below
+        return -_move(var, -pos, step_seconds, -shift, -rate) \
+            - 1.0 / max(1, int(var.ticks))
+    return _move(var, pos, step_seconds, shift, rate)
+
+
+def _move(var, pos, step_seconds, shift, rate):
     q = 1.0 / max(1, int(var.ticks))
     k = math.floor(pos / q + shift + 1e-9)
     mark = k * q
-    if mode != "SMOOTH" or not step_seconds:
+    if var.motion != "SMOOTH" or not step_seconds:
         return mark
-    step_len = q * step_seconds                 # seconds between marks
-    d = min(float(var.smooth_time), step_len)
+    step_len = q * step_seconds                 # clock seconds between marks
+    d = min(float(var.smooth_time) * abs(rate), step_len)
     if d <= 0.0:
         return mark
     since = (pos - (k - shift) * q) * step_seconds
@@ -504,7 +604,7 @@ def angle(var, cfg, local, utc, vals):
     an hour, minutes and seconds 6 degrees each; the movement mode decides
     how the hand gets from mark to mark."""
     pos, n, step_seconds, shift = dial(var, cfg, local, utc, vals)
-    deg = move(var, pos, step_seconds, shift) / n * 360.0
+    deg = move(var, pos, step_seconds, shift, rate(cfg)) / n * 360.0
     if var.reverse:
         deg = -deg
     return deg + float(var.angle_offset)

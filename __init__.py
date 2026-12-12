@@ -15,7 +15,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        StringProperty)
 from bpy.types import Menu, Operator, Panel, PropertyGroup, UIList
 
-from . import bridge, calendars, clock, engine
+from . import bake, bridge, calendars, clock, engine
 
 
 def _redraw(self=None, context=None):
@@ -73,6 +73,20 @@ def _blendjoy_update(self, context):
         bridge.ensure_mapping(scene, self)
     else:
         bridge.remove_mapping(scene, self)
+
+
+def _text_object_update(self, context):
+    try:
+        engine.write_scene(self.id_data, create=True)
+    except Exception as ex:  # noqa: BLE001
+        print("%r" % ex)
+
+
+def _speed_update(self, context):
+    """Speed or direction changed: the clock carries on from the time it
+    shows, at the new rate."""
+    clock.set_anchor(self)
+    _redraw()
 
 
 def _is_text(self, ob):
@@ -160,8 +174,19 @@ class TD_Var(PropertyGroup):
         name="Format", default="%H:%M:%S", update=_redraw,
         description=clock.DISPLAYS[2][2])
     text_object: PointerProperty(
-        name="Text Object", type=bpy.types.Object, poll=_is_text,
+        name="Text Object", type=bpy.types.Object, poll=_is_text, update=_text_object_update,
         description="A text object whose text shows this variable")
+    var_zone: EnumProperty(
+        name="Time Zone", default="SCENE", update=_redraw,
+        items=[("SCENE", "Scene's Time Zone", "The zone chosen in Zone and "
+                                              "Calendar")] + list(clock.ZONES),
+        description="Show another time zone on this variable (a world "
+                    "clock: one hour hand per zone)")
+    offset_minutes: IntProperty(
+        name="Minute Offset", default=0, soft_min=-120, soft_max=120,
+        min=-1440, max=1440, update=_redraw,
+        description="Minutes added for this variable only: zones that are "
+                    "not whole hours away, or daylight saving (+60)")
     in_blendjoy: BoolProperty(
         name="Show in BlendJoy", default=False, update=_blendjoy_update,
         description="Also show this variable in BlendJoy, as an Add-on "
@@ -188,6 +213,16 @@ class TD_Settings(PropertyGroup):
                 "A time you set for frame 1; it moves on with the timeline "
                 "(and is exact in renders)")],
         description="Where the time comes from")
+    time_speed: FloatProperty(
+        name="Speed", default=1.0, min=0.0, soft_max=3600.0, precision=3,
+        update=_speed_update,
+        description="How fast time runs: 1 real time, 60 a minute a "
+                    "second, 0.5 half speed. With Scene Time: seconds of "
+                    "time per second of frames")
+    time_backwards: BoolProperty(
+        name="Run Backwards", default=False, update=_speed_update,
+        description="Time runs backwards (smooth hands ease the way they "
+                    "go)")
     tscene_year: IntProperty(name="Year", default=2000, min=1, max=9999)
     tscene_month: IntProperty(name="Month", default=1, min=1, max=12)
     tscene_day: IntProperty(name="Day", default=1, min=1, max=31)
@@ -199,6 +234,10 @@ class TD_Settings(PropertyGroup):
         soft_max=1440.0,
         description="Minutes added to the time (negative: earlier). Can be "
                     "animated or driven")
+    time_system_zone: BoolProperty(
+        name="System Time Zone", default=True, update=_redraw,
+        description="Use this computer's time zone (daylight saving "
+                    "included). Off: choose a zone below")
     time_zone: EnumProperty(
         name="Time Zone", default=clock.ZONE_DEFAULT, update=_redraw,
         items=list(clock.ZONES))
@@ -355,6 +394,18 @@ class TD_OT_copy_path(Operator):
             bpy.utils.escape_identifier(car.name), engine.path_of(name))
         self.report({"INFO"}, "Copied: Text %s, path %s"
                     % (car.name, engine.path_of(name)))
+        return {"FINISHED"}
+
+
+class TD_OT_clock_now(Operator):
+    bl_idname = "timedrivers.clock_now"
+    bl_label = "Back to Now"
+    bl_description = ("Set the computer clock back to the real time (it "
+                      "keeps its speed and direction)")
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        clock.set_anchor(_cfg(context), to_now=True)
         return {"FINISHED"}
 
 
@@ -634,6 +685,9 @@ class TD_PT_main(Panel):
         col.use_property_decorate = False
         col.prop(v, "name")
         col.prop(v, "field")
+        zone = col.column(align=True)
+        zone.prop(v, "var_zone")
+        zone.prop(v, "offset_minutes")
         col.row().prop(v, "output", expand=True)
         if v.output == "ANGLE":
             box = col.box()
@@ -711,7 +765,13 @@ class TD_PT_time(Panel):
             r.prop(s, "tscene_minute", text="m")
             r.prop(s, "tscene_second", text="s")
             box.label(text="Then it follows the timeline and frame rate")
+        r = layout.row(align=True)
+        r.prop(s, "time_speed")
+        r.prop(s, "time_backwards", text="", icon="PLAY_REVERSE")
+        if s.time_source == "CLOCK" and "td_anchor" in s:
+            layout.operator("timedrivers.clock_now", icon="TIME")
         layout.prop(s, "time_offset")
+        layout.operator("timedrivers.bake", icon="KEYTYPE_KEYFRAME_VEC")
 
 
 class TD_PT_clock(Panel):
@@ -728,9 +788,14 @@ class TD_PT_clock(Panel):
         layout.use_property_split = True
         layout.use_property_decorate = False
         s = _cfg(context)
-        layout.prop(s, "time_zone")
+        layout.prop(s, "time_system_zone")
+        if s.time_system_zone:
+            import time
+            layout.label(text="Now: %s" % "/".join(sorted(set(time.tzname))),
+                         icon="TIME")
         sub = layout.column()
-        sub.active = s.time_zone != "LOCAL"
+        sub.active = not s.time_system_zone
+        sub.prop(s, "time_zone")
         sub.prop(s, "time_dst")
         layout.prop(s, "time_calendar")
         why = calendars.missing(s.time_calendar)
@@ -780,7 +845,8 @@ class TD_PT_blendjoy(Panel):
 # ---- registering ----------------------------------------------------------
 
 _classes = (TD_Var, TD_Settings, TD_OT_add_var, TD_OT_add_hands,
-            TD_OT_remove_var, TD_OT_copy_path, TD_OT_make_mapping,
+            TD_OT_remove_var, TD_OT_copy_path, TD_OT_clock_now,
+            TD_OT_make_mapping, bake.TD_OT_bake,
             TD_OT_paste_driver,
             TD_MT_angles, TD_MT_angles_bj, TD_MT_add, TD_MT_blendjoy_add,
             TD_UL_vars, TD_PT_main, TD_PT_time, TD_PT_clock, TD_PT_blendjoy)

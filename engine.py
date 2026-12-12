@@ -36,9 +36,10 @@ def _links(scene, cfg):
     return bridge.link_state(scene, cfg)
 
 
-def compute(scene):
+def compute(scene, now_utc=None):
     """[(var, number, text)] for the scene's variables. `number` is what
-    BlendJoy receives (degrees for an angle)."""
+    BlendJoy receives (degrees for an angle). `now_utc`: the computer
+    clock's time to use instead of the real one (baking)."""
     cfg = settings(scene)
     if not len(cfg.vars):
         return []
@@ -49,18 +50,28 @@ def compute(scene):
     if cfg.time_paused or link_pause:
         held = _holds.get(scene.name)
         if held is None:
-            held = _holds[scene.name] = clock.moment(cfg, scene, link_min)
+            held = _holds[scene.name] = clock.moment(cfg, scene, link_min,
+                                                     now_utc)
         local, utc = held
     else:
         _holds.pop(scene.name, None)
-        local, utc = clock.moment(cfg, scene, link_min)
+        local, utc = clock.moment(cfg, scene, link_min, now_utc)
     fps = clock.frame_rate(scene)
-    vals = clock.values(cfg, local, utc, fps)
+    base_vals = clock.values(cfg, local, utc, fps)
+    views = {}
     out = []
     for v in cfg.vars:
         try:
-            num = clock.number(v, cfg, local, utc, vals)
-            txt = clock.display_text(v, cfg, local, utc, num, fps)
+            key = (v.var_zone, int(v.offset_minutes))
+            if key == ("SCENE", 0):
+                lc, ut, vals = local, utc, base_vals
+            else:
+                if key not in views:
+                    lc2, ut2 = clock.var_view(v, cfg, local, utc)
+                    views[key] = (lc2, ut2, clock.values(cfg, lc2, ut2, fps))
+                lc, ut, vals = views[key]
+            num = clock.number(v, cfg, lc, ut, vals)
+            txt = clock.display_text(v, cfg, lc, ut, num, fps)
         except Exception as ex:  # noqa: BLE001 (one bad variable only)
             print("TimeDrivers: %s: %r" % (v.name, ex))
             num, txt = 0.0, "?"
@@ -104,10 +115,10 @@ def _setup_prop(car, name, angle):
     _ui_done.discard((car.as_pointer(), name, not angle))
 
 
-def write_scene(scene, tag=True, create=False):
+def write_scene(scene, tag=True, create=False, now_utc=None):
     """Work out the scene's values and store the ones that changed.
     Returns the results (see `compute`)."""
-    res = compute(scene)
+    res = compute(scene, now_utc)
     if not res:
         return res
     car = carrier(scene, create=create)
@@ -123,17 +134,32 @@ def write_scene(scene, tag=True, create=False):
                 car[v.name] = float(stored)
                 changed = True
             _setup_prop(car, v.name, rad)
-        if last.get(v.uid) != txt and v.text_object is not None:
-            ob = v.text_object
-            if ob.type == "FONT" and ob.data.body != txt:
-                try:
-                    ob.data.body = txt
-                except Exception:  # noqa: BLE001 (linked, or rendering)
-                    pass
+        # checked every time (not only when the text changes), so a text
+        # object assigned later is filled in at once
+        ob = v.text_object
+        if ob is not None and ob.type == "FONT" and ob.data.body != txt:
+            try:
+                ob.data.body = txt
+            except Exception:  # noqa: BLE001 (linked, or rendering)
+                pass
         last[v.uid] = txt
     if changed and tag and car is not None:
         car.update_tag()
+        _redraw_views()
     return res
+
+
+def _redraw_views():
+    """Driven values changed: have the viewports (and animation editors)
+    redraw, or they show the old pose until something else moves."""
+    try:
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                if area.type in ("VIEW_3D", "GRAPH_EDITOR", "DOPESHEET_EDITOR",
+                                 "NODE_EDITOR", "SEQUENCE_EDITOR", "IMAGE_EDITOR"):
+                    area.tag_redraw()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def forget_prop(scene, name):
@@ -202,11 +228,14 @@ def _interval(scene):
     if not cfg.time_on or cfg.time_paused or cfg.time_source != "CLOCK":
         return None
     best = None
+    fast = abs(clock.rate(cfg)) > 1.0
 
     def use(x):
         nonlocal best
         best = x if best is None else min(best, x)
     for v in cfg.vars:
+        if fast:
+            use(1.0 / 30.0)
         if v.field == "FRAME":
             use(max(1.0 / 120.0, 0.5 / clock.frame_rate(scene)))
         elif v.field == "MILLISECOND":
@@ -223,7 +252,13 @@ def _interval(scene):
 
 
 def upgrade(scene):
-    """1.0.0 files: "Sweep" became the Movement mode."""
+    """1.0.0 files: "Sweep" became the Movement mode. Files from before
+    System Time Zone existed keep the zone they had."""
+    cfg = settings(scene)
+    if "time_system_zone" not in cfg.keys():
+        with quiet():
+            cfg.time_system_zone = cfg.time_zone == "LOCAL" or \
+                cfg.time_zone == clock.ZONE_DEFAULT
     for v in settings(scene).vars:
         sw = v.get("sweep")
         if sw is not None:
