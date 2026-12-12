@@ -169,7 +169,7 @@ def write_keys(idb, path, index, frames, values, mode):
     return True
 
 
-class TD_OT_bake(Operator):
+class TMD_OT_bake(Operator):
     bl_idname = "timedrivers.bake"
     bl_label = "Bake Time Drivers"
     bl_description = ("Play the frame range and turn every driver that "

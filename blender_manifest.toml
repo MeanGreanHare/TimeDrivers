@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "timedrivers"
-version = "1.5.0"
+version = "1.5.1"
 name = "TimeDrivers"
 tagline = "Date, time, seasons, moon and clock-hand angles as driver values"
 maintainer = "Your Name <you@example.com>"

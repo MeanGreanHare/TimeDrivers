@@ -302,7 +302,7 @@ def _connect(a):
     _state["connected"] = True
     a.register_provider(PROVIDER, TITLE)
     a.add_hook("pre_tick", publish, owner=PROVIDER)
-    a.add_menu("TD_MT_blendjoy_add", TITLE, "TIME", owner=PROVIDER)
+    a.add_menu("TMD_MT_blendjoy_add", TITLE, "TIME", owner=PROVIDER)
     for sc in bpy.data.scenes:
         try:
             adopt_settings(sc)

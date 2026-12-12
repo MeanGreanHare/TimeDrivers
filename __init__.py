@@ -95,7 +95,7 @@ def _is_text(self, ob):
 
 # ---- settings -------------------------------------------------------------
 
-class TD_Var(PropertyGroup):
+class TMD_Var(PropertyGroup):
     name: StringProperty(name="Name", update=_name_update,
                          description="The name drivers read the value by "
                                      "(drivers follow when you rename it)")
@@ -193,8 +193,8 @@ class TD_Var(PropertyGroup):
                     "Value mapping (nodes, the controller view, logic)")
 
 
-class TD_Settings(PropertyGroup):
-    vars: CollectionProperty(type=TD_Var)
+class TMD_Settings(PropertyGroup):
+    vars: CollectionProperty(type=TMD_Var)
     active: IntProperty(default=0, min=0)
     uid: StringProperty(options={"HIDDEN"})
     carrier: PointerProperty(type=bpy.types.Text, options={"HIDDEN"})
@@ -318,7 +318,7 @@ class _AddBase:
         return True
 
 
-class TD_OT_add_var(_AddBase, Operator):
+class TMD_OT_add_var(_AddBase, Operator):
     bl_idname = "timedrivers.add_var"
     bl_label = "Add Time Variable"
     bl_description = "Add this part of the time as a driver value"
@@ -336,7 +336,7 @@ class TD_OT_add_var(_AddBase, Operator):
         return _finish_add(self, context, [v.uid])
 
 
-class TD_OT_add_hands(_AddBase, Operator):
+class TMD_OT_add_hands(_AddBase, Operator):
     bl_idname = "timedrivers.add_hands"
     bl_label = "Add Clock Hands"
     bl_description = ("Add Hour Hand, Minute Hand and Second Hand: dial "
@@ -353,7 +353,7 @@ class TD_OT_add_hands(_AddBase, Operator):
         return _finish_add(self, context, uids)
 
 
-class TD_OT_remove_var(Operator):
+class TMD_OT_remove_var(Operator):
     bl_idname = "timedrivers.remove_var"
     bl_label = "Remove Time Variable"
     bl_description = ("Remove the selected variable (its value, and its "
@@ -378,7 +378,7 @@ class TD_OT_remove_var(Operator):
         return {"FINISHED"}
 
 
-class TD_OT_copy_path(Operator):
+class TMD_OT_copy_path(Operator):
     bl_idname = "timedrivers.copy_path"
     bl_label = "Copy Driver Path"
     bl_description = ("Copy the Python path of the selected value, for a "
@@ -397,7 +397,7 @@ class TD_OT_copy_path(Operator):
         return {"FINISHED"}
 
 
-class TD_OT_clock_now(Operator):
+class TMD_OT_clock_now(Operator):
     bl_idname = "timedrivers.clock_now"
     bl_label = "Back to Now"
     bl_description = ("Set the computer clock back to the real time (it "
@@ -409,7 +409,7 @@ class TD_OT_clock_now(Operator):
         return {"FINISHED"}
 
 
-class TD_OT_make_mapping(Operator):
+class TMD_OT_make_mapping(Operator):
     bl_idname = "timedrivers.make_mapping"
     bl_label = "Make BlendJoy Mapping"
     bl_description = "The BlendJoy mapping was deleted: make it again"
@@ -507,7 +507,7 @@ def add_driver(idb, path, prop, scene, var, index=-1):
     return len(fcs)
 
 
-class TD_OT_paste_driver(Operator):
+class TMD_OT_paste_driver(Operator):
     bl_idname = "timedrivers.paste_driver"
     bl_label = "Paste Time Driver"
     bl_description = ("Drive this property with the variable selected in "
@@ -580,7 +580,7 @@ def _draw_add(layout, blendjoy, node):
         op.field, op.output, op.blendjoy, op.node = key, "NUMBER", \
             blendjoy, node
     layout.separator()
-    layout.menu("TD_MT_angles_bj" if blendjoy else "TD_MT_angles",
+    layout.menu("TMD_MT_angles_bj" if blendjoy else "TMD_MT_angles",
                 icon="DRIVER_ROTATIONAL_DIFFERENCE")
 
 
@@ -592,16 +592,16 @@ def _draw_angles(layout, blendjoy, node):
             blendjoy, node
 
 
-class TD_MT_angles(Menu):
-    bl_idname = "TD_MT_angles"
+class TMD_MT_angles(Menu):
+    bl_idname = "TMD_MT_angles"
     bl_label = "Dial Angle"
 
     def draw(self, context):
         _draw_angles(self.layout, False, False)
 
 
-class TD_MT_angles_bj(Menu):
-    bl_idname = "TD_MT_angles_bj"
+class TMD_MT_angles_bj(Menu):
+    bl_idname = "TMD_MT_angles_bj"
     bl_label = "Dial Angle"
 
     def draw(self, context):
@@ -610,17 +610,17 @@ class TD_MT_angles_bj(Menu):
                      sp is not None and sp.type == "NODE_EDITOR")
 
 
-class TD_MT_add(Menu):
-    bl_idname = "TD_MT_add"
+class TMD_MT_add(Menu):
+    bl_idname = "TMD_MT_add"
     bl_label = "Add Time Variable"
 
     def draw(self, context):
         _draw_add(self.layout, False, False)
 
 
-class TD_MT_blendjoy_add(Menu):
+class TMD_MT_blendjoy_add(Menu):
     """Shown in BlendJoy's Add menus (added through BlendJoy's API)."""
-    bl_idname = "TD_MT_blendjoy_add"
+    bl_idname = "TMD_MT_blendjoy_add"
     bl_label = "TimeDrivers"
 
     def draw(self, context):
@@ -642,7 +642,7 @@ def _shown(v, car):
     return "%g" % round(val, 4)
 
 
-class TD_UL_vars(UIList):
+class TMD_UL_vars(UIList):
     def draw_item(self, context, layout, data, item, icon, active_data,
                   active_propname, index):
         row = layout.row(align=True)
@@ -654,9 +654,9 @@ class TD_UL_vars(UIList):
         row.label(text=_shown(item, data.carrier))
 
 
-class TD_PT_main(Panel):
+class TMD_PT_main(Panel):
     bl_label = "TimeDrivers"
-    bl_idname = "TD_PT_main"
+    bl_idname = "TMD_PT_main"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "scene"
@@ -669,9 +669,9 @@ class TD_PT_main(Panel):
         s = _cfg(context)
         layout.active = s.time_on
         row = layout.row()
-        row.template_list("TD_UL_vars", "", s, "vars", s, "active", rows=4)
+        row.template_list("TMD_UL_vars", "", s, "vars", s, "active", rows=4)
         side = row.column(align=True)
-        side.menu("TD_MT_add", icon="ADD", text="")
+        side.menu("TMD_MT_add", icon="ADD", text="")
         side.operator("timedrivers.remove_var", icon="REMOVE", text="")
         if not len(s.vars):
             layout.label(text="Add a variable with +, or Add Clock Hands")
@@ -736,10 +736,10 @@ class TD_PT_main(Panel):
             col.operator("timedrivers.make_mapping", icon="ERROR")
 
 
-class TD_PT_time(Panel):
+class TMD_PT_time(Panel):
     bl_label = "Time"
-    bl_idname = "TD_PT_time"
-    bl_parent_id = "TD_PT_main"
+    bl_idname = "TMD_PT_time"
+    bl_parent_id = "TMD_PT_main"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "scene"
@@ -774,10 +774,10 @@ class TD_PT_time(Panel):
         layout.operator("timedrivers.bake", icon="KEYTYPE_KEYFRAME_VEC")
 
 
-class TD_PT_clock(Panel):
+class TMD_PT_clock(Panel):
     bl_label = "Zone and Calendar"
-    bl_idname = "TD_PT_clock"
-    bl_parent_id = "TD_PT_main"
+    bl_idname = "TMD_PT_clock"
+    bl_parent_id = "TMD_PT_main"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "scene"
@@ -809,10 +809,10 @@ class TD_PT_clock(Panel):
         layout.prop(s, "time_season_mode")
 
 
-class TD_PT_blendjoy(Panel):
+class TMD_PT_blendjoy(Panel):
     bl_label = "BlendJoy"
-    bl_idname = "TD_PT_blendjoy"
-    bl_parent_id = "TD_PT_main"
+    bl_idname = "TMD_PT_blendjoy"
+    bl_parent_id = "TMD_PT_main"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "scene"
@@ -844,12 +844,12 @@ class TD_PT_blendjoy(Panel):
 
 # ---- registering ----------------------------------------------------------
 
-_classes = (TD_Var, TD_Settings, TD_OT_add_var, TD_OT_add_hands,
-            TD_OT_remove_var, TD_OT_copy_path, TD_OT_clock_now,
-            TD_OT_make_mapping, bake.TD_OT_bake,
-            TD_OT_paste_driver,
-            TD_MT_angles, TD_MT_angles_bj, TD_MT_add, TD_MT_blendjoy_add,
-            TD_UL_vars, TD_PT_main, TD_PT_time, TD_PT_clock, TD_PT_blendjoy)
+_classes = (TMD_Var, TMD_Settings, TMD_OT_add_var, TMD_OT_add_hands,
+            TMD_OT_remove_var, TMD_OT_copy_path, TMD_OT_clock_now,
+            TMD_OT_make_mapping, bake.TMD_OT_bake,
+            TMD_OT_paste_driver,
+            TMD_MT_angles, TMD_MT_angles_bj, TMD_MT_add, TMD_MT_blendjoy_add,
+            TMD_UL_vars, TMD_PT_main, TMD_PT_time, TMD_PT_clock, TMD_PT_blendjoy)
 
 
 @bpy.app.handlers.persistent
@@ -861,7 +861,7 @@ def _on_load(*_args):
 def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.timedrivers = PointerProperty(type=TD_Settings)
+    bpy.types.Scene.timedrivers = PointerProperty(type=TMD_Settings)
     bpy.app.timers.register(engine.tick, first_interval=0.2, persistent=True)
     bpy.app.timers.register(bridge.watch, first_interval=0.1,
                             persistent=True)
